@@ -9,7 +9,11 @@ authors = [
     { name = "Walter Vargas", email = "waltervargas@linux.com" }
 ]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "pydantic>=2.9",
+    "pyyaml>=6",
+    "websockets>=13",
+]
 keywords = ["truenas", "zfs", "nas", "infrastructure-as-code", "ansible"]
 classifiers = [
     "Development Status :: 1 - Planning",
@@ -39,6 +43,8 @@ dev = [
     "mypy>=1.13",
     "pytest>=8.3",
     "ruff>=0.8",
+    "trustme>=1.2.1",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [tool.pytest.ini_options]

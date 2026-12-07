@@ -5,7 +5,8 @@
 
 ## Intent
 
-The home NAS (TrueNAS SCALE 25.10.8, `nas.home.walter.bio`) has no pool yet. Its first job is
+The home NAS (TrueNAS SCALE 25.10.8, `nas.home.walter.bio`) has the pools `fast` and `tank`
+(made by hand on 2026-12-07), and nothing else. Its first job is
 to be the backup target of the home. midstate 0.1 is the tool that makes the NAS ready for that
 job from files in git, instead of clicks in the UI or inline scripts. It follows ADR-0004 of the
 `infra` repository: "API over clicks", idempotent, with a plan before each change.
@@ -14,7 +15,7 @@ The first real data is **Time Machine from the Mac mini**. The other backup sour
 store, the Forgejo export, the home directories of x390 and nova) go through restic to S3, and
 S3 is phase 4. They are not in 0.1.
 
-Success: from an empty NAS, `midstate plan` shows the pools, datasets, tasks, share and user;
+Success: on the NAS with its two pools, `midstate plan` shows the datasets, tasks and share;
 `midstate apply` makes them; a second `apply` changes nothing; the Mac mini makes a Time Machine
 backup to the NAS.
 
@@ -90,8 +91,8 @@ app as "this Compose file", through `app.create` and `app.update` with
 
 ```
 src/midstate/
-  model/        # desired-state types: Pool, Dataset, SnapshotTask, ScrubTask, SmbConfig,
-                # SmbShare, User. Validation only, no I/O.
+  model.py      # desired-state types: Dataset, SnapshotTask, ScrubTask, SmbShare, User.
+                # Validation only, no I/O.
   plan.py       # compare desired with actual -> Plan (ordered list of Change)
   apply.py      # execute a Plan through the port
   ports.py      # Middleware (call, job) and SecretSource (get)
@@ -122,13 +123,7 @@ The files live in `infra/nas/truenas/`, as ADR-0004 planned. midstate reads ever
 directory. A sketch, not the final schema:
 
 ```yaml
-# pools.yaml
-pools:
-  - name: tank
-    disks: [{serial: WYD3FZLH}]        # resolved to the disk at run time, never /dev/sdX
-  - name: fast
-    disks: [{serial: "26030747612001505"}]
-
+# datasets.yaml (the pools are not in the files; they exist)
 datasets:
   - name: tank/backups
     encryption: {passphrase: {command: [pass, show, infra/nas/zfs/backups]}}
@@ -153,17 +148,14 @@ scrub_tasks:
   - pool: fast
     every_days: 14
 
-# shares.yaml
-smb:
-  aapl_extensions: true
+# shares.yaml (the SMB service and aapl_extensions are set by hand, see Rulings)
 smb_shares:
   - name: timemachine-macmini
     path: tank/backups/timemachine/macmini
     purpose: TIMEMACHINE_SHARE        # auto_dataset_creation stays off
-users:
+users:                               # expected, made by hand (see Rulings)
   - username: tm-macmini
     smb: true
-    password: {command: [pass, show, infra/nas/smb/tm-macmini]}
 ```
 
 Values in this sketch come from ADR-0004: `tank/backups/timemachine` 1M, lz4, quota 2T, 1 TB per
@@ -231,9 +223,10 @@ the Cloudflare token in clear text (infra ADR-0005).
 ## Rollout (in `infra`, after the package works)
 
 1. Done 2026-12-07: the long SMART test was aborted by decision, and the pools exist.
-2. API key for midstate, store it in `pass`. Passphrase and SMB password into `pass`.
-4. `midstate plan`, review, `midstate apply`, then `apply` again: no changes.
-5. On the Mac mini: Time Machine to `smb://nas.home.walter.bio/timemachine-macmini`, first backup.
+2. By hand: a privilege with the roles below and an API key for midstate in `pass`; the user
+   `tm-macmini` with SMB; the SMB service and `aapl_extensions`; the passphrase in `pass`.
+3. `midstate plan`, review, `midstate apply`, then `apply` again: no changes.
+4. On the Mac mini: Time Machine to `smb://nas.home.walter.bio/timemachine-macmini`, first backup.
 
 ## Left to the builder
 
@@ -243,8 +236,16 @@ the Cloudflare token in clear text (infra ADR-0005).
   test against a local fake JSON-RPC server; an opt-in test against a real NAS is marked and
   skipped by default.
 
-## Unverified
+## Rulings 2026-12-07 (from the roles in `core.get_methods`)
 
-- The roles an API key needs for `user.create`, `filesystem.setperm` and `smb.update`. If a
-  narrow key cannot create users, or a key that can is as strong as an admin, users are made by
-  hand and midstate only reads them.
+- **The API key's roles:** `DATASET_WRITE`, `FILESYSTEM_ATTRS_WRITE`, `SHARING_SMB_WRITE`,
+  `SNAPSHOT_TASK_WRITE`, `POOL_SCRUB_WRITE`, `POOL_READ`, `ACCOUNT_READ`. Not `SHARING_ADMIN`
+  or `READONLY_ADMIN`: both may call `acme.dns.authenticator.query`, which returns the
+  Cloudflare token.
+- **Users are expected, not created.** A key with `ACCOUNT_WRITE` can make an admin. `plan`
+  reports a missing user as a problem.
+- **The SMB service and `aapl_extensions` are set by hand.** `service.update` needs a role that
+  can also stop SSH.
+- **The live-test VM comes last**, for opt-in tests. The roles and shapes were read from the
+  NAS.
+- **Pools are not in the files.** A dataset whose pool does not exist is a problem.
