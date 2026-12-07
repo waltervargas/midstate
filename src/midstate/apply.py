@@ -50,8 +50,9 @@ def apply_plan(
         try:
             if isinstance(change, Create):
                 payload = _resolve(change.payload, secrets)
-                if change.kind == "setperm":
-                    mw.job("filesystem.setperm", payload)
+                if change.kind == "owner":
+                    # chown keeps the ACL; setperm fails on the NFSv4 ACL of an SMB dataset.
+                    mw.job("filesystem.chown", payload)
                 else:
                     mw.call(CREATE[change.kind], payload)
                 log(f"+ {change.kind} {change.name}")

@@ -46,7 +46,7 @@ def test_partial_apply_then_plan_shows_the_rest() -> None:
     rest = make_plan(desired(), fake)
     assert [(c.kind, c.name) for c in rest.changes] == [
         ("dataset", "tank/backups/timemachine/macmini"),
-        ("setperm", "tank/backups/timemachine/macmini"),
+        ("owner", "tank/backups/timemachine/macmini"),
         ("smb_share", "timemachine-macmini"),
         ("snapshot_task", "tank/backups"),
         ("scrub_task", "tank"),

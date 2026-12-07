@@ -132,6 +132,10 @@ class Desired(_Model):
             ("SMB share", [s.name for s in self.smb_shares]),
             ("user", [u.username for u in self.users]),
             ("scrub task for pool", [t.pool for t in self.scrub_tasks]),
+            (
+                "snapshot task (dataset, schedule)",
+                [f"{t.dataset} {t.schedule}" for t in self.snapshot_tasks],
+            ),
         ):
             errors += [f"{kind} {n} is listed twice" for n in _duplicates(names)]
         datasets = {d.name for d in self.datasets}

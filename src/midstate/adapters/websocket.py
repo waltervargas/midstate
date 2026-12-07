@@ -15,6 +15,8 @@ from websockets.sync.client import ClientConnection, connect
 
 from midstate.ports import MiddlewareError
 
+MAX_MESSAGE = 64 * 2**20  # a dataset query of a large NAS can pass the 1 MiB default
+
 
 def make_ssl_context(ca_file: Path | None) -> ssl.SSLContext:
     """A context that checks the certificate and the host name. There is no way to turn it off."""
@@ -41,7 +43,9 @@ class WebSocketMiddleware:
 
     def __enter__(self) -> WebSocketMiddleware:
         try:
-            self._ws = self._stack.enter_context(connect(self._url, ssl=self._ssl, open_timeout=30))
+            self._ws = self._stack.enter_context(
+                connect(self._url, ssl=self._ssl, open_timeout=30, max_size=MAX_MESSAGE)
+            )
         except ssl.SSLCertVerificationError as err:
             raise MiddlewareError(
                 "connect", f"certificate of {self._url} not trusted: {err.verify_message}"

@@ -72,7 +72,7 @@ def build(fake: FakeNas) -> None:
         {"name": "tank/backups/timemachine/macmini", "share_type": "SMB", "quota": 2**40},
     )
     fake.job(
-        "filesystem.setperm",
+        "filesystem.chown",
         {
             "path": "/mnt/tank/backups/timemachine/macmini",
             "user": "tm-macmini",
@@ -95,18 +95,12 @@ def build(fake: FakeNas) -> None:
             "recursive": True,
             "lifetime_value": 7,
             "lifetime_unit": "DAY",
+            "naming_schema": "auto-daily-%Y-%m-%d_%H-%M",
             "schedule": {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "*"},
         },
     )
-    for pool_id in (1, 2):
-        fake.call(
-            "pool.scrub.create",
-            {
-                "pool": pool_id,
-                "threshold": 13,
-                "schedule": {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "7"},
-            },
-        )
+    for task in fake.call("pool.scrub.query", []):  # pool.create made one per pool
+        fake.call("pool.scrub.update", task["id"], {"threshold": 13})
     fake.calls.clear()
 
 
@@ -117,13 +111,14 @@ def test_empty_nas_plans_creates_in_order() -> None:
         ("dataset", "tank/backups"),
         ("dataset", "tank/backups/timemachine"),
         ("dataset", "tank/backups/timemachine/macmini"),
-        ("setperm", "tank/backups/timemachine/macmini"),
+        ("owner", "tank/backups/timemachine/macmini"),
         ("smb_share", "timemachine-macmini"),
         ("snapshot_task", "tank/backups"),
         ("scrub_task", "tank"),
         ("scrub_task", "fast"),
     ]
-    assert all(isinstance(c, Create) for c in plan.changes)
+    assert all(isinstance(c, Create) for c in plan.changes if c.kind != "scrub_task")
+    assert all(isinstance(c, Update) for c in plan.changes if c.kind == "scrub_task")
     assert plan.exit_code() == 2
 
 
@@ -145,7 +140,8 @@ def test_create_payloads_hold_api_values_and_secret_refs() -> None:
         "compression": "LZ4",
         "quota": 2 * 2**40,
     }
-    assert by[("scrub_task", "tank")].payload["threshold"] == 13
+    scrub = next(c for c in plan.changes if c.kind == "scrub_task" and c.name == "tank")
+    assert isinstance(scrub, Update) and scrub.payload["threshold"] == 13
     snap = by[("snapshot_task", "tank/backups")].payload
     assert (snap["lifetime_value"], snap["lifetime_unit"]) == (7, "DAY")
     assert snap["schedule"] == {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "*"}
@@ -179,7 +175,7 @@ def test_locked_dataset_is_only_a_problem() -> None:
     assert [p.name for p in problems] == ["tank/backups"]
     assert "midstate unlock tank/backups" in problems[0].message
     assert not any(
-        isinstance(c, (Create, Update)) and c.kind in ("dataset", "setperm") for c in plan.changes
+        isinstance(c, (Create, Update)) and c.kind in ("dataset", "owner") for c in plan.changes
     )
     assert plan.exit_code() == 1
 
@@ -210,7 +206,7 @@ def test_encryption_on_existing_plain_dataset_is_a_problem() -> None:
         ),
         fake,
     )
-    (change,) = plan.changes
+    (change,) = [c for c in plan.changes if not isinstance(c, NotManaged)]
     assert isinstance(change, Problem) and "encryption" in change.message
 
 
@@ -233,7 +229,7 @@ def test_missing_parent_is_a_problem() -> None:
         ),
         nas(),
     )
-    (change,) = plan.changes
+    (change,) = [c for c in plan.changes if not isinstance(c, NotManaged)]
     assert isinstance(change, Problem) and "tank/a" in change.message
 
 
@@ -259,11 +255,11 @@ def test_unknown_dataset_is_not_managed_and_exit_0() -> None:
     assert plan.exit_code() == 0
 
 
-def test_owner_drift_is_a_setperm() -> None:
+def test_owner_drift_is_a_chown() -> None:
     fake = nas()
     build(fake)
     fake.job(
-        "filesystem.setperm",
+        "filesystem.chown",
         {
             "path": "/mnt/tank/backups/timemachine/macmini",
             "user": "root",
@@ -273,7 +269,7 @@ def test_owner_drift_is_a_setperm() -> None:
     )
     plan = make_plan(desired(), fake)
     (change,) = plan.changes
-    assert isinstance(change, Create) and change.kind == "setperm"
+    assert isinstance(change, Create) and change.kind == "owner"
     assert change.payload == {
         "path": "/mnt/tank/backups/timemachine/macmini",
         "user": "tm-macmini",

@@ -67,8 +67,8 @@ def test_plan_output_lines(conf: Path, capsys: pytest.CaptureFixture[str]) -> No
         "encryption_options={passphrase=<secret: env MIDSTATE_TEST_PW>} inherit_encryption=false"
     )
     assert out[1] == "+ dataset tank/backups/timemachine  quota=2T recordsize=1M"
-    assert "+ setperm tank/backups/timemachine/macmini  group=tm-macmini user=tm-macmini" in out
-    assert out[-1] == "5 to create, 0 to update, 0 problems, 0 not managed"
+    assert "+ owner tank/backups/timemachine/macmini  group=tm-macmini user=tm-macmini" in out
+    assert out[-1] == "5 to create, 0 to update, 0 problems, 1 not managed"
 
 
 def test_plan_update_line(conf: Path, capsys: pytest.CaptureFixture[str]) -> None:

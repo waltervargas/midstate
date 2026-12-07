@@ -8,7 +8,13 @@ from typing import Any
 from midstate.model import Dataset, Desired, ScrubTask, SmbShare, SnapshotTask
 from midstate.ports import Middleware, MiddlewareError
 
-NAMING_SCHEMA = "auto-%Y-%m-%d_%H-%M"
+
+def naming_schema(task: SnapshotTask) -> str:
+    """One schema per schedule: TrueNAS keeps retention per schema, so two tasks on one
+    dataset must not share it."""
+    return f"auto-{task.schedule}-%Y-%m-%d_%H-%M"
+
+
 SCHEDULE_FIELDS = ("minute", "hour", "dom", "month", "dow")
 
 
@@ -134,10 +140,20 @@ def _immutable(d: Dataset, ds: dict[str, Any]) -> list[str]:
     return [f"cannot change after creation: {e}" for e in errors]
 
 
+def _nearest(name: str, actual: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """The dataset name, or its nearest ancestor that is on the NAS."""
+    while name:
+        if name in actual:
+            return actual[name]
+        name = name.rpartition("/")[0]
+    return None
+
+
 def _plan_datasets(desired: Desired, mw: Middleware) -> tuple[list[Change], set[str]]:
     """Return the changes and the names of datasets that are locked or will not exist."""
     pools = {p["name"] for p in mw.call("pool.query", [])}
-    actual = {ds["id"]: ds for ds in mw.call("pool.dataset.query", [])}
+    rows = mw.call("pool.dataset.query", [], {"extra": {"retrieve_children": False}})
+    actual = {ds["id"]: ds for ds in rows}
     wanted = sorted(desired.datasets, key=lambda d: (d.name.count("/"), d.name))
     wanted_names = {d.name for d in wanted}
     changes: list[Change] = []
@@ -155,6 +171,14 @@ def _plan_datasets(desired: Desired, mw: Middleware) -> tuple[list[Change], set[
             unusable.add(d.name)
             continue
         if ds is None:
+            ancestor = _nearest(parent, actual)
+            if ancestor is not None and ancestor.get("locked"):
+                root = ancestor.get("encryption_root") or ancestor["id"]
+                if root not in locked_roots:
+                    locked_roots.add(root)
+                    changes.append(Problem("dataset", root, f"locked: run midstate unlock {root}"))
+                unusable.add(d.name)
+                continue
             if parent not in actual and parent not in wanted_names:
                 changes.append(
                     Problem("dataset", d.name, f"parent {parent} is not on the NAS and not listed")
@@ -200,17 +224,17 @@ def _plan_owners(
         path = f"/mnt/{d.name}"
         payload = {"path": path, "user": d.owner.user, "group": d.owner.group, "options": {}}
         if d.name in creates:
-            changes.append(Create("setperm", d.name, payload))
+            changes.append(Create("owner", d.name, payload))
             continue
         try:
             stat = mw.call("filesystem.stat", path)
         except MiddlewareError as err:
             changes.append(
-                Problem("setperm", d.name, f"cannot read the owner of {path}: {err.message}")
+                Problem("owner", d.name, f"cannot read the owner of {path}: {err.message}")
             )
             continue
         if (stat.get("user"), stat.get("group")) != (d.owner.user, d.owner.group):
-            changes.append(Create("setperm", d.name, payload))
+            changes.append(Create("owner", d.name, payload))
     return changes
 
 
@@ -283,7 +307,7 @@ def _snapshot_payload(task: SnapshotTask) -> dict[str, Any]:
         "recursive": task.recursive,
         "lifetime_value": value,
         "lifetime_unit": unit,
-        "naming_schema": NAMING_SCHEMA,
+        "naming_schema": naming_schema(task),
         "schedule": _snapshot_schedule(task),
         "enabled": True,
     }
@@ -304,7 +328,7 @@ def _plan_snapshots(desired: Desired, mw: Middleware, unusable: set[str]) -> lis
         if task.dataset in unusable:
             continue
         want = _snapshot_payload(task)
-        have = actual.get((task.dataset, NAMING_SCHEMA))
+        have = actual.get((task.dataset, naming_schema(task)))
         if have is None:
             changes.append(Create("snapshot_task", task.dataset, want))
             continue
@@ -316,7 +340,7 @@ def _plan_snapshots(desired: Desired, mw: Middleware, unusable: set[str]) -> lis
         diff.update(_schedule_diff(have.get("schedule", {}), want["schedule"]))
         if diff:
             changes.append(Update("snapshot_task", task.dataset, have["id"], diff, want))
-    wanted = {(t.dataset, NAMING_SCHEMA) for t in desired.snapshot_tasks}
+    wanted = {(t.dataset, naming_schema(t)) for t in desired.snapshot_tasks}
     for dataset, schema in sorted(set(actual) - wanted):
         changes.append(NotManaged("snapshot_task", f"{dataset} ({schema})"))
     return changes

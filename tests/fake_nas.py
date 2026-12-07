@@ -55,6 +55,7 @@ class _Ds:
     passphrase: str | None = None  # set only on an encryption root
     locked: bool = False
     owner: tuple[str, str] = ("root", "root")
+    acl: bool = False  # SMB datasets get an NFSv4 ACL
 
 
 def _match(item: dict[str, Any], filters: list[list[Any]]) -> bool:
@@ -78,9 +79,21 @@ class FakeNas:
         self._ds: dict[str, _Ds] = {p: _Ds(p) for p in self.pools}
         self._shares: list[dict[str, Any]] = []
         self._snaps: list[dict[str, Any]] = []
-        self._scrubs: list[dict[str, Any]] = []
+        # pool.create makes a scrub task for each pool: every 35 days, Sunday 00:00.
+        self._scrubs: list[dict[str, Any]] = [
+            {
+                "id": i + 1,
+                "pool": i + 1,
+                "pool_name": p,
+                "threshold": 35,
+                "description": "",
+                "enabled": True,
+                "schedule": {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "7"},
+            }
+            for i, p in enumerate(self.pools)
+        ]
         self._writes = 0
-        self._next_id = 1
+        self._next_id = 100
 
     # --- helpers for tests -------------------------------------------------------------
     def lock(self, name: str) -> None:
@@ -106,7 +119,8 @@ class FakeNas:
         return handler(*params)
 
     def job(self, method: str, *params: Any) -> Any:
-        assert method in ("filesystem.setperm", "pool.dataset.unlock"), f"not a job: {method}"
+        jobs = ("filesystem.setperm", "filesystem.chown", "pool.dataset.unlock")
+        assert method in jobs, f"not a job: {method}"
         return self.call(method, *params)
 
     # --- encryption --------------------------------------------------------------------
@@ -178,7 +192,7 @@ class FakeNas:
             raise MiddlewareError("pool.dataset.create", f"parent of {name} does not exist")
         ds = _Ds(name)
         if payload.get("share_type") == "SMB":
-            ds.share_type, ds.casesensitivity = "SMB", "insensitive"
+            ds.share_type, ds.casesensitivity, ds.acl = "SMB", "insensitive", True
         elif "share_type" in payload:
             ds.share_type = payload["share_type"]
         if payload.get("encryption"):
@@ -219,13 +233,23 @@ class FakeNas:
         return self._ds[name]
 
     def _filesystem_stat(self, path: str) -> Any:
-        user, group = self._ds_for_path(path).owner
-        return {"user": user, "group": group, "uid": 0, "gid": 0, "mode": 16877}
+        ds = self._ds_for_path(path)
+        user, group = ds.owner
+        return {"user": user, "group": group, "uid": 0, "gid": 0, "mode": 16877, "acl": ds.acl}
 
     def _filesystem_setperm(self, payload: dict[str, Any]) -> Any:
         ds = self._ds_for_path(payload["path"])
+        if ds.acl and not payload.get("options", {}).get("stripacl"):
+            raise MiddlewareError("filesystem.setperm", "extended ACL present; set stripacl")
         if payload["user"] not in self.users and payload["user"] != "root":
             raise MiddlewareError("filesystem.setperm", f"user {payload['user']} does not exist")
+        ds.owner = (payload["user"], payload["group"])
+        return None
+
+    def _filesystem_chown(self, payload: dict[str, Any]) -> Any:
+        ds = self._ds_for_path(payload["path"])
+        if payload["user"] not in self.users and payload["user"] != "root":
+            raise MiddlewareError("filesystem.chown", f"user {payload['user']} does not exist")
         ds.owner = (payload["user"], payload["group"])
         return None
 
@@ -271,7 +295,7 @@ class FakeNas:
             "id": self._id(),
             "lifetime_value": 2,
             "lifetime_unit": "WEEK",
-            "naming_schema": "auto-%Y-%m-%d_%H-%M",
+            "naming_schema": "auto-%Y-%m-%d_%H-%M",  # the TrueNAS default
             "enabled": True,
             "exclude": [],
             "allow_empty": True,
@@ -302,6 +326,8 @@ class FakeNas:
 
     def _pool_scrub_create(self, payload: dict[str, Any]) -> Any:
         names = {i + 1: p for i, p in enumerate(self.pools)}
+        if any(t["pool"] == payload["pool"] for t in self._scrubs):
+            raise MiddlewareError("pool.scrub.create", "a scrub task for this pool exists")
         task = {"id": self._id(), "threshold": 35, "description": "", "enabled": True, **payload}
         task["pool_name"] = names[payload["pool"]]
         task["schedule"] = {
