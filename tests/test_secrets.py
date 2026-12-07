@@ -13,7 +13,7 @@ def test_command_secret_first_line() -> None:
 def test_command_secret_failure_names_argv_not_output() -> None:
     with pytest.raises(SecretError) as err:
         ProcessSecretSource().get(
-            CommandSecret(command=["sh", "-c", "printf 's3%s' cret; echo oops >&2; exit 1"])
+            CommandSecret(command=["sh", "-c", "printf 's3%s' cret; printf 'oo%s' ps >&2; exit 1"])
         )
     assert "sh" in str(err.value)
     assert "exit 1" in str(err.value)
