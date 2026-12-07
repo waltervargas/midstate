@@ -29,6 +29,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.scripts]
+midstate = "midstate.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/waltervargas/midstate"
 Source = "https://github.com/waltervargas/midstate"
