@@ -1,0 +1,8 @@
+smb_shares:
+  - name: timemachine-macmini
+    path: tank/backups/timemachine/macmini
+    purpose: TIMEMACHINE_SHARE
+
+# Users must exist. Make them by hand in TrueNAS, with SMB on.
+users:
+  - username: tm-macmini

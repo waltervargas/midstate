@@ -1,0 +1,11 @@
+snapshot_tasks:
+  - dataset: tank/backups
+    recursive: true
+    schedule: daily
+    keep: 7d
+
+scrub_tasks:
+  - pool: tank
+    every_days: 14
+  - pool: fast
+    every_days: 14

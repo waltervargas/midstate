@@ -1,6 +1,6 @@
 [project]
 name = "midstate"
-version = "0.0.1"
+version = "0.1.0"
 description = "Declarative state for TrueNAS SCALE: describe it, plan the changes, apply them."
 readme = "README.md"
 license = "MIT"
@@ -16,7 +16,7 @@ dependencies = [
 ]
 keywords = ["truenas", "zfs", "nas", "infrastructure-as-code", "ansible"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: System Administrators",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
