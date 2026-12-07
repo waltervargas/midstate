@@ -52,7 +52,8 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "--strict-config"]
+addopts = ["--strict-markers", "--strict-config", "-m", "not live"]
+markers = ["live: against a real TrueNAS VM (docs/live-tests.md)"]
 
 [tool.ruff]
 line-length = 100
