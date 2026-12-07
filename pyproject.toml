@@ -1,6 +1,6 @@
 [project]
 name = "midstate"
-version = "0.0.1"
+version = "0.1.0"
 description = "Declarative state for TrueNAS SCALE: describe it, plan the changes, apply them."
 readme = "README.md"
 license = "MIT"
@@ -9,10 +9,14 @@ authors = [
     { name = "Walter Vargas", email = "waltervargas@linux.com" }
 ]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "pydantic>=2.9",
+    "pyyaml>=6",
+    "websockets>=13",
+]
 keywords = ["truenas", "zfs", "nas", "infrastructure-as-code", "ansible"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: System Administrators",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -24,6 +28,9 @@ classifiers = [
     "Topic :: System :: Filesystems",
     "Typing :: Typed",
 ]
+
+[project.scripts]
+midstate = "midstate.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/waltervargas/midstate"
@@ -39,15 +46,19 @@ dev = [
     "mypy>=1.13",
     "pytest>=8.3",
     "ruff>=0.8",
+    "trustme>=1.2.1",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "--strict-config"]
+addopts = ["--strict-markers", "--strict-config", "-m", "not live"]
+markers = ["live: against a real TrueNAS VM (docs/live-tests.md)"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]

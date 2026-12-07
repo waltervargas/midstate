@@ -1,0 +1,14 @@
+# Datasets for Time Machine backups. The pools exist already; midstate does not make pools.
+datasets:
+  - name: tank/backups
+    # The encryption root. After a reboot: midstate unlock <dir> tank/backups
+    encryption:
+      passphrase: {command: [pass, show, infra/nas/zfs/backups]}
+  - name: tank/backups/timemachine
+    recordsize: 1M
+    compression: lz4
+    quota: 2T            # all Macs together
+  - name: tank/backups/timemachine/macmini
+    share_type: SMB      # set at creation only: case-insensitive names, NFSv4 ACL
+    quota: 1T            # one Mac
+    owner: {user: tm-macmini, group: tm-macmini}
