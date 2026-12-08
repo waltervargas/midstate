@@ -131,10 +131,10 @@ def _create_dataset(d: Dataset) -> Create:
 
 def _immutable(d: Dataset, ds: dict[str, Any]) -> list[str]:
     errors = []
-    if d.share_type is not None and (ds.get("share_type") or "GENERIC") != d.share_type:
-        errors.append(f"share_type is {ds.get('share_type') or 'GENERIC'}, not {d.share_type}")
-    if d.share_type == "SMB" and _parsed(ds, "casesensitivity") != "insensitive":
-        errors.append("casesensitivity is not insensitive, as SMB needs")
+    # TrueNAS keeps no share_type. SMB means case-insensitive names, fixed at creation.
+    actual = "SMB" if _parsed(ds, "casesensitivity") == "insensitive" else "GENERIC"
+    if d.share_type is not None and actual != d.share_type:
+        errors.append(f"share_type is {actual}, not {d.share_type}")
     if d.encryption is not None and ds.get("encryption_root") != d.name:
         errors.append("encryption: the dataset is not its own encryption root with a passphrase")
     return [f"cannot change after creation: {e}" for e in errors]
@@ -152,8 +152,8 @@ def _nearest(name: str, actual: dict[str, dict[str, Any]]) -> dict[str, Any] | N
 def _plan_datasets(desired: Desired, mw: Middleware) -> tuple[list[Change], set[str]]:
     """Return the changes and the names of datasets that are locked or will not exist."""
     pools = {p["name"] for p in mw.call("pool.query", [])}
-    rows = mw.call("pool.dataset.query", [], {"extra": {"retrieve_children": False}})
-    actual = {ds["id"]: ds for ds in rows}
+    # No retrieve_children=false here: TrueNAS then returns only the pool roots.
+    actual = {ds["id"]: ds for ds in mw.call("pool.dataset.query", [])}
     wanted = sorted(desired.datasets, key=lambda d: (d.name.count("/"), d.name))
     wanted_names = {d.name for d in wanted}
     changes: list[Change] = []

@@ -95,11 +95,21 @@ def test_pools_come_with_a_default_scrub_task_that_plan_updates() -> None:
     assert not any(isinstance(c, Create) and c.kind == "scrub_task" for c in plan.changes)
 
 
-def test_plan_queries_datasets_without_children() -> None:
+def test_fake_hides_children_when_retrieve_children_is_false() -> None:
+    """Seen on TrueNAS 25.10 (VM, 2026-12-09): retrieve_children false returns only pool roots."""
     fake = nas()
-    make_plan(desired(), fake)
-    (params,) = [p for m, p in fake.calls if m == "pool.dataset.query"]
-    assert params[1] == {"extra": {"retrieve_children": False}}
+    fake.call("pool.dataset.create", {"name": "tank/a"})
+    ids = [
+        d["id"]
+        for d in fake.call("pool.dataset.query", [], {"extra": {"retrieve_children": False}})
+    ]
+    assert "tank/a" not in ids
+
+
+def test_plan_sees_datasets_below_the_pool_root() -> None:
+    fake = nas()
+    apply_plan(make_plan(desired(), fake), fake, Secrets(), lambda _: None)
+    assert make_plan(desired(), fake).exit_code() == 0
 
 
 def _big(ws: ServerConnection) -> None:
@@ -125,3 +135,13 @@ def test_large_answer_is_read(big_server: tuple[str, Path]) -> None:
     host, ca = big_server
     with WebSocketMiddleware(host, "k", make_ssl_context(ca)) as mw:
         assert len(mw.call("pool.dataset.query", [])) == 3 * 2**20
+
+
+def test_fake_dataset_shape_has_no_share_type_like_truenas() -> None:
+    """Seen on TrueNAS 25.10 (VM, 2026-12-09): SMB shows as casesensitivity and acltype only."""
+    fake = nas()
+    fake.call("pool.dataset.create", {"name": "tank/s", "share_type": "SMB"})
+    (row,) = fake.call("pool.dataset.query", [["id", "=", "tank/s"]])
+    assert "share_type" not in row
+    assert row["casesensitivity"]["parsed"] == "insensitive"
+    assert row["acltype"]["parsed"] == "nfsv4"

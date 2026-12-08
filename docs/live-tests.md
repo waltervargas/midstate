@@ -21,23 +21,32 @@ Install TrueNAS on the 32 GB disk with the console installer. Then start without
 
 ## 2. In the VM web UI (https://localhost:8443)
 
-1. Make the pool `tank` on the 20 GB disk.
+1. Make the pool `tank` on the 20 GB disk. QEMU disks have no serial number, so TrueNAS warns
+   about non-unique serials. Ignore the warning, or add `,serial=vmdata01` to the `-drive`.
 2. Make the user `tm-live` with SMB on.
-3. Credentials → Groups: make a group `midstate`, and a privilege for it with the roles
+3. Make the user `midstate`, with SMB off and **TrueNAS Access off**. The role list on the user
+   form has only the built-in privileges (Full, Sharing, Readonly Admin). Do not use them:
+   Sharing Admin and Readonly Admin can read the ACME DNS tokens.
+4. Credentials → Groups → Privileges → Add: name `midstate`, local group `midstate`, roles
    `DATASET_WRITE`, `FILESYSTEM_ATTRS_WRITE`, `SHARING_SMB_WRITE`, `SNAPSHOT_TASK_WRITE`,
-   `POOL_SCRUB_WRITE`, `POOL_READ`, `ACCOUNT_READ`.
-4. Make a user `midstate` in that group, and an API key for it.
-5. Make an API key for `truenas_admin` too. The teardown uses it.
-6. Save the VM's UI certificate (or your CA) as `vm-ca.pem`. With the default self-signed
-   certificate, give the VM UI a certificate for `localhost` first: TLS is always verified.
+   `POOL_SCRUB_WRITE`, `POOL_READ`, `ACCOUNT_READ`. The user gets these roles through its group.
+5. System → Services → SMB → Advanced: turn on **Enable Apple SMB2/3 Protocol Extensions**
+   (`aapl_extensions`). A Time Machine share cannot be made without it.
+6. Make an API key for `midstate`, and one for `truenas_admin`. The teardown uses the admin key.
+7. Save the certificate the VM serves. The default one is self-signed for `localhost`, so it is
+   its own trust anchor:
+
+   ```bash
+   echo | openssl s_client -connect localhost:8443 2>/dev/null | openssl x509 > ~/vm/truenas/vm-ca.pem
+   ```
 
 ## 3. Run
 
 ```bash
 export MIDSTATE_LIVE_HOST=localhost:8443
 export MIDSTATE_LIVE_CA_FILE=~/vm/truenas/vm-ca.pem
-export MIDSTATE_LIVE_API_KEY=...      # the midstate key
-export MIDSTATE_LIVE_ADMIN_KEY=...    # the admin key, for the teardown
+export MIDSTATE_LIVE_API_KEY=$(pass show nas/vm/midstate-api-key)
+export MIDSTATE_LIVE_ADMIN_KEY=$(pass show nas/vm/admin-api-key)   # for the teardown
 uv run pytest -m live -q
 ```
 
