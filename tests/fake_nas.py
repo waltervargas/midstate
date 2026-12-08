@@ -162,14 +162,18 @@ class FakeNas:
             "atime": _prop(ds.atime, "ON" if ds.atime else "OFF"),
             "copies": _prop(ds.copies, str(ds.copies)),
             "casesensitivity": _prop(ds.casesensitivity, ds.casesensitivity.upper()),
-            "share_type": ds.share_type,
+            "acltype": _prop("nfsv4" if ds.acl else "posix", "NFSV4" if ds.acl else "POSIX"),
             "mountpoint": f"/mnt/{ds.name}",
         }
 
     def _pool_dataset_query(
         self, filters: list[list[Any]] | None = None, options: Any = None
     ) -> Any:
-        return [self._shape(d) for d in self._ds.values() if _match(self._shape(d), filters or [])]
+        rows = [self._shape(d) for d in self._ds.values() if _match(self._shape(d), filters or [])]
+        extra = (options or {}).get("extra", {})
+        if extra.get("retrieve_children") is False:  # TrueNAS then returns pool roots only
+            rows = [r for r in rows if "/" not in r["id"]]
+        return rows
 
     def _apply_props(self, ds: _Ds, payload: dict[str, Any]) -> None:
         if "recordsize" in payload:

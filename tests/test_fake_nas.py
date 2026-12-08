@@ -27,7 +27,7 @@ def test_fake_nas_smb_dataset_is_insensitive() -> None:
     nas.call("pool.dataset.create", {"name": "tank/a", "share_type": "SMB"})
     (ds,) = nas.call("pool.dataset.query", [["id", "=", "tank/a"]])
     assert ds["casesensitivity"]["parsed"] == "insensitive"
-    assert ds["share_type"] == "SMB"
+    assert ds["acltype"]["parsed"] == "nfsv4"
 
 
 def test_fake_nas_needs_parent() -> None:

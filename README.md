@@ -36,7 +36,9 @@ pip install midstate       # or: uv tool install midstate
 midstate uses the WebSocket API (`wss://<host>/api/current`) with an API key. TLS is always
 verified: give `--ca-file` when the NAS has a certificate from a private CA.
 
-Make a privilege in TrueNAS with exactly these roles, a user in it, and an API key for that user:
+Make a user and a group for midstate. In Credentials → Groups → Privileges, add a privilege for
+that group with exactly these roles. Then make an API key for the user. (The role list on the user
+form has only the built-in privileges; leave TrueNAS Access off there.)
 
 `DATASET_WRITE`, `FILESYSTEM_ATTRS_WRITE`, `SHARING_SMB_WRITE`, `SNAPSHOT_TASK_WRITE`,
 `POOL_SCRUB_WRITE`, `POOL_READ`, `ACCOUNT_READ`
@@ -52,6 +54,8 @@ midstate --api-key-command 'pass show nas/midstate-api-key' --ca-file root_ca.cr
 ```
 
 `MIDSTATE_API_KEY` is the other way to give the key.
+
+A `TIMEMACHINE_SHARE` needs the Apple SMB2/3 extensions on (Services → SMB → Advanced).
 
 | Command | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
